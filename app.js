@@ -556,6 +556,15 @@ function vistaImpostazioni() {
       <div class="azioni"><button class="btn primario" type="submit">Collega e prova</button>
       <button class="btn secondario" type="button" data-azione="sincronizza">Sincronizza ora</button></div>
     </form>
+    <div class="link-collega" id="link-collega" hidden>
+      <h3>Link di collegamento</h3>
+      <p class="spiega">Salvalo nei <strong>preferiti</strong> del browser: i preferiti non si cancellano insieme ai dati di navigazione. Aprendolo, l'app si ricollega da sola al foglio. Funziona anche su un altro dispositivo.</p>
+      <div class="azioni">
+        <a class="btn primario" id="link-preferito" title="Trascinalo nella barra dei preferiti">★ Bubu Spese</a>
+        <button class="btn secondario" type="button" data-azione="copia-link">Copia il link</button>
+      </div>
+      <p class="spiega piccolo">Sul computer: trascina il pulsante «★ Bubu Spese» nella barra dei preferiti, oppure aprilo e premi ⌘D (Ctrl+D su Windows). Contiene il codice di accesso: non condividerlo.</p>
+    </div>
   </section>
   <section class="riquadro">
     <h2>Voci fisse</h2>
@@ -592,18 +601,43 @@ function aggiornaImpostazioni() {
   $('#stato-collegamento').textContent = collegato()
     ? `Collegato. ${s.testo}.`
     : 'Non collegato: per ora i dati restano solo su questo dispositivo. Collega il foglio per averli al sicuro e vederli anche dal computer.';
+  const lc = $('#link-collega');
+  lc.hidden = !collegato();
+  if (collegato()) $('#link-preferito').href = linkCollegamento();
   const el = $('#elenco-fisse');
   if (el && !el.contains(document.activeElement)) el.innerHTML = stato().fisse.map(rigaFissa).join('') || '<p class="vuoto">Nessuna voce fissa.</p>';
   const d = document.documentElement.dataset;
   $('#info-dispositivo').textContent = `Riconosciuto come ${d.dispositivo} (${innerWidth}×${innerHeight}, ${d.tocco === 'si' ? 'schermo touch' : 'mouse e tastiera'})${d.installata === 'si' ? ', app installata' : ''}. La grafica si adatta da sola.`;
 }
 
-async function collega(form) {
-  const url = form.url.value.trim(), codice = form.codice.value.trim();
+/** Link che contiene indirizzo e codice (dopo il #, quindi non arriva mai a GitHub). */
+function linkCollegamento() {
+  const dati = btoa(unescape(encodeURIComponent(JSON.stringify({ u: archivio.conf.url, c: archivio.conf.codice }))))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return location.origin + location.pathname + '#collega=' + dati;
+}
+
+/** All'apertura: se l'indirizzo contiene #collega=…, mi collego da solo. */
+function leggiLinkCollegamento() {
+  const m = location.hash.match(/^#collega=([\w-]+)/);
+  if (!m) return false;
+  history.replaceState(null, '', location.pathname + '#/');
+  try {
+    const b = m[1].replace(/-/g, '+').replace(/_/g, '/');
+    const { u, c } = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4)))));
+    if (u === archivio.conf.url && c === archivio.conf.codice) { salva(); return false; } // già collegato
+    collega(u, c);
+    return true;
+  } catch (e) { avviso('Link di collegamento non valido', 'errore'); return false; }
+}
+
+async function collega(url, codice) {
+  url = String(url || '').trim(); codice = String(codice || '').trim();
   if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { avviso('L\'indirizzo deve iniziare con https://script.google.com/', 'errore'); return; }
   if (!codice) { avviso('Manca il codice di accesso', 'errore'); return; }
   const locali = Object.values(archivio.server.mesi).reduce((n, m) => n + m.righe.filter(r => !inizioMese(r)).length, 0);
-  let daInviare = [];
+  // stesso foglio: tengo le spese non ancora inviate
+  let daInviare = collegato() && url === archivio.conf.url ? archivio.coda.slice() : [];
   if (!collegato() && locali) {
     const invia = confirm(`Su questo dispositivo ci sono ${locali} movimenti registrati prima del collegamento.\n\nOK = copiali nel foglio Google\nAnnulla = lasciali perdere`);
     if (invia) daInviare = ricostruisciOps(archivio.server);
@@ -704,19 +738,25 @@ document.addEventListener('click', e => {
       break;
     }
     case 'esporta': esporta(); break;
+    case 'copia-link':
+      navigator.clipboard.writeText(linkCollegamento())
+        .then(() => avviso('Link copiato: incollalo nei preferiti o mandalo all\'altro dispositivo'))
+        .catch(() => prompt('Copia questo link:', linkCollegamento()));
+      break;
   }
 });
 
 document.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id === 'modulo') inviaModulo(e.target);
-  if (e.target.id === 'modulo-collega') collega(e.target);
+  if (e.target.id === 'modulo-collega') collega(e.target.url.value, e.target.codice.value);
 });
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#foglio').hidden) chiudiFoglio(); });
 
 let hashPrecedente = location.hash;
 window.addEventListener('hashchange', () => {
+  if (location.hash.startsWith('#collega=')) { leggiLinkCollegamento(); disegna(); return; }
   const { vista } = rotta();
   // i pannelli (nuovo, modifica, chiudi) si chiudono con il tasto Indietro del telefono
   if (['nuovo', 'modifica', 'chiudi'].includes(vista) && !(history.state && history.state.foglio)) {
@@ -744,10 +784,10 @@ function controllaMeseCorrente() {
 /* ================= avvio ================= */
 
 rilevaDispositivo();
+const daLink = leggiLinkCollegamento();
 if (['nuovo', 'modifica', 'chiudi'].includes(rotta().vista)) history.replaceState(null, '', '#/');
 disegna();
-controllaMeseCorrente();
-sincronizza().then(controllaMeseCorrente);
+if (!daLink) { controllaMeseCorrente(); sincronizza().then(controllaMeseCorrente); }
 
 // chiede al browser di non cancellare mai i dati dell'app (indirizzo, codice, spese non ancora inviate)
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

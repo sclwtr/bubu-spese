@@ -238,6 +238,9 @@ main { padding: 20px 16px 110px; max-width: 1280px; margin: 0 auto; outline: non
 .riquadro { background: var(--carta); border-radius: var(--raggio); box-shadow: var(--ombra); padding: 18px; display: grid; gap: 12px; }
 .riquadro h2 { font-size: 18px; font-weight: 700; }
 .colonna-campi { display: grid; gap: 12px; }
+.link-collega { border-top: 1px solid var(--linea); padding-top: 14px; display: grid; gap: 10px; }
+.link-collega h3 { font-size: 16px; font-weight: 700; }
+.spiega.piccolo { font-size: 13px; }
 .riga-fissa { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--linea); align-items: center; }
 .riga-fissa .f-voce { grid-column: 1 / -1; }
 .riga-fissa .icona { justify-self: end; }
