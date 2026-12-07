@@ -749,6 +749,9 @@ disegna();
 controllaMeseCorrente();
 sincronizza().then(controllaMeseCorrente);
 
+// chiede al browser di non cancellare mai i dati dell'app (indirizzo, codice, spese non ancora inviate)
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
