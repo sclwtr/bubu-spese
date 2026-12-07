@@ -247,11 +247,12 @@ function mesiAperti() { return Object.values(stato().mesi).filter(m => m.stato =
 
 function disegna() {
   const { vista, a, b } = rotta();
-  const principali = ['home', 'rendiconto', 'mesi', 'impostazioni'];
-  if (principali.includes(vista)) vistaPrincipale = vista;
+  const principali = ['home', 'dashboard', 'rendiconto', 'mesi', 'impostazioni'];
+  if (principali.includes(vista)) { if (vista !== vistaPrincipale) window.scrollTo(0, 0); vistaPrincipale = vista; }
   document.querySelectorAll('.nav a').forEach(el => el.classList.toggle('attiva', el.dataset.vista === vistaPrincipale));
   const v = $('#vista');
   if (vistaPrincipale === 'home') v.innerHTML = vistaHome();
+  if (vistaPrincipale === 'dashboard') { v.innerHTML = vistaDashboard(); disegnaGrafici(); }
   if (vistaPrincipale === 'rendiconto') v.innerHTML = vistaRendiconto();
   if (vistaPrincipale === 'mesi') v.innerHTML = vistaMesi();
   if (vistaPrincipale === 'impostazioni' && !v.querySelector('.impostazioni')) v.innerHTML = vistaImpostazioni();
@@ -295,54 +296,238 @@ function selettoreMesi(sel) {
   }).join('')}</div>`;
 }
 
+/* ---------- pagina Registra: i pulsanti per inserire ---------- */
 function vistaHome() {
   const mese = meseMostrato(), m = stato().mesi[mese];
-  const righe = m ? m.righe : [];
-  const t = totali(righe);
-  const chiuso = m && m.stato === 'chiuso';
-  const residuo = righe.find(r => r.id === 'residuo-' + mese);
-  const debitoWalter = t.dovuto < 0;
+  const nessunAperto = mesiAperti().length === 0;
+  const ultime = m ? m.righe.filter(r => !inizioMese(r)) : [];
   return `
   <header class="testata">
-    <div>
-      <h1>Plancia</h1>
-      <p class="sync"></p>
-    </div>
+    <div><h1>Registra</h1><p class="sync"></p></div>
     ${selettoreMesi(mese)}
   </header>
-  ${chiuso ? `<div class="fascia"><svg><use href="#i-lucchetto"/></svg>${esc(nomeMese(mese))} è chiuso: puoi solo consultarlo.</div>` : ''}
-  <div class="home-griglia">
-    <section class="colonna-sx">
-      <div class="kpi">
-        <article class="kpi-card kpi-forte ${debitoWalter ? 'negativo' : ''}">
-          <h2>${debitoWalter ? 'Walter deve a Chiara' : 'Chiara deve a Walter'}</h2>
-          <p class="cifra">${euro(Math.abs(t.dovuto))}</p>
-          <p class="nota">${residuo ? (residuo.voce.includes('attesa') ? `Il residuo di ${esc(nomeMeseBreve(mesePrec(mese)))} arriva quando lo chiudi` : `Compreso il residuo di ${esc(nomeMeseBreve(mesePrec(mese)))}: ${euro(residuo.importo)}`) : '&nbsp;'}</p>
-        </article>
-        <article class="kpi-card">
-          <h2>Spese di casa</h2>
-          <p class="cifra">${euro(t.casa)}</p>
-          <p class="nota">Walter ${euro(t.somme.WP)} · Chiara ${euro(t.somme.CP)}</p>
-        </article>
-        <article class="kpi-card">
-          <h2>Spese di Walter</h2>
-          <p class="cifra">${euro(t.walter)}</p>
-          <p class="nota">Metà casa ${euro(t.casa / 2)} · personali ${euro(t.somme.PE + t.somme.CW)}</p>
-        </article>
-      </div>
-      <h2 class="sezione">Registra</h2>
-      <div class="pulsanti">
-        ${TIPI.map(tp => `<a class="pulsante t-${tp.k} ${chiuso && mesiAperti().length === 0 ? 'spento' : ''}" href="#/nuovo/${tp.k}">
-          <span class="ic"><svg><use href="#i-${tp.k}"/></svg></span>
-          <span class="testo"><strong>${tp.nome}</strong><small>${tp.desc}</small></span>
-        </a>`).join('')}
-      </div>
+  ${m && m.stato === 'chiuso' ? `<div class="fascia"><svg><use href="#i-lucchetto"/></svg>${esc(nomeMese(mese))} è chiuso: le nuove spese vanno nel mese aperto.</div>` : ''}
+  <div class="pulsanti">
+    ${TIPI.map(tp => `<a class="pulsante t-${tp.k} ${nessunAperto ? 'spento' : ''}" href="#/nuovo/${tp.k}">
+      <span class="ic"><svg><use href="#i-${tp.k}"/></svg></span>
+      <span class="testo"><strong>${tp.nome}</strong><small>${tp.desc}</small></span>
+    </a>`).join('')}
+  </div>
+  <div class="testa-pannello"><h2 class="sezione">Ultime registrazioni</h2>${ultime.length ? '<a href="#/rendiconto" class="link">Rendiconto</a>' : ''}</div>
+  <div class="ultime">${elencoMovimenti(m, { limite: 4 })}</div>`;
+}
+
+/* ---------- pagina Dashboard: KPI e grafici ---------- */
+function vistaDashboard() {
+  const mese = meseMostrato(), m = stato().mesi[mese];
+  const t = totali(m ? m.righe : []);
+  const residuo = m && m.righe.find(r => r.id === 'residuo-' + mese);
+  const debitoWalter = t.dovuto < 0;
+  const notaResiduo = residuo
+    ? (residuo.voce.includes('attesa') ? `Residuo di ${nomeMeseBreve(mesePrec(mese))} in arrivo alla chiusura` : `Compreso il residuo di ${nomeMeseBreve(mesePrec(mese))}: ${euro(residuo.importo)}`)
+    : '';
+  return `
+  <header class="testata">
+    <div><h1>Dashboard</h1><p class="sync"></p></div>
+    ${selettoreMesi(mese)}
+  </header>
+  <div class="kpi">
+    <article class="kpi-card">
+      <h2>${debitoWalter ? 'Walter deve a Chiara' : 'Chiara deve a Walter'}</h2>
+      <p class="cifra">${euro(Math.abs(t.dovuto))}</p>
+      <p class="nota">${esc(notaResiduo) || '&nbsp;'}</p>
+    </article>
+    <article class="kpi-card">
+      <h2>Spese di casa</h2>
+      <p class="cifra">${euro(t.casa)}</p>
+      <p class="nota">Walter ${euro(t.somme.WP)} · Chiara ${euro(t.somme.CP)}</p>
+    </article>
+    <article class="kpi-card">
+      <h2>Spese di Walter</h2>
+      <p class="cifra">${euro(t.walter)}</p>
+      <p class="nota">Metà casa ${euro(t.casa / 2)} · personali ${euro(t.somme.PE + t.somme.CW)}</p>
+    </article>
+  </div>
+  <div class="grafici">
+    <section class="grafico-card">
+      <h2>Spese di casa giorno per giorno</h2>
+      <p class="sotto">Totale accumulato nel mese, confrontato con il mese prima</p>
+      <div class="legenda" id="legenda-mese"></div>
+      <div class="grafico" id="grafico-mese" role="img"></div>
+      <details class="dati-tabella" id="tabella-mese"></details>
     </section>
-    <section class="colonna-dx">
-      <div class="testa-pannello"><h2 class="sezione">Movimenti di ${esc(nomeMeseBreve(mese))}</h2><a href="#/rendiconto" class="link">Rendiconto completo</a></div>
-      ${elencoMovimenti(m, { limite: document.documentElement.dataset.dispositivo === 'computer' ? 0 : 6 })}
+    <section class="grafico-card">
+      <h2>Ultimi 12 mesi</h2>
+      <p class="sotto">Spese di casa e spese di Walter, mese per mese</p>
+      <div class="legenda">
+        <span><i class="quadro" style="background:var(--serie-1)"></i>Spese di casa</span>
+        <span><i class="quadro" style="background:var(--serie-2)"></i>Spese di Walter</span>
+      </div>
+      <div class="grafico" id="grafico-anno" role="img"></div>
+      <details class="dati-tabella" id="tabella-anno"></details>
     </section>
   </div>`;
+}
+
+/* ---------- grafici in SVG ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const euroBreve = x => (Math.abs(x) >= 1000 ? (x / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' k€' : Math.round(x) + ' €');
+const giorniDelMese = mese => { const [y, n] = mese.split('-').map(Number); return new Date(y, n, 0).getDate(); };
+
+function scalaNice(max) {
+  if (max <= 0) return { top: 100, passi: [0, 25, 50, 75, 100] };
+  const grezzo = max / 4, mag = Math.pow(10, Math.floor(Math.log10(grezzo)));
+  const passo = [1, 2, 2.5, 5, 10].map(k => k * mag).find(p => p >= grezzo);
+  const top = Math.ceil(max / passo) * passo;
+  const passi = []; for (let v = 0; v <= top + 1e-9; v += passo) passi.push(v);
+  return { top, passi };
+}
+
+/** Spese di casa accumulate giorno per giorno. */
+function cumulatoCasa(m) {
+  const n = giorniDelMese(m.mese), giorni = new Array(n + 1).fill(0);
+  m.righe.forEach(r => {
+    if (r.tipo !== 'WP' && r.tipo !== 'CP') return;
+    let g = 1;
+    if (r.data && r.data.slice(0, 7) === m.mese) g = +r.data.slice(8, 10);
+    else if (r.data && r.data.slice(0, 7) > m.mese) g = n; // spesa tardiva registrata dopo
+    giorni[g] += r.importo;
+  });
+  const cum = []; let s = 0;
+  for (let g = 1; g <= n; g++) { s += giorni[g]; cum.push(arrot(s)); }
+  return cum;
+}
+
+function el(tag, attr, padre) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attr) e.setAttribute(k, attr[k]);
+  if (padre) padre.appendChild(e);
+  return e;
+}
+
+function preparaSuggerimento(box) {
+  let s = box.querySelector('.suggerimento');
+  if (!s) { s = document.createElement('div'); s.className = 'suggerimento'; box.appendChild(s); }
+  return s;
+}
+function mostraSuggerimento(box, s, html, x, y) {
+  s.innerHTML = html; s.style.display = 'block';
+  const w = s.offsetWidth, W = box.clientWidth;
+  s.style.left = Math.max(0, Math.min(W - w, x - w / 2)) + 'px';
+  s.style.top = Math.max(-8, y - s.offsetHeight - 12) + 'px';
+}
+
+function graficoMese(mese) {
+  const box = $('#grafico-mese'); if (!box) return;
+  const st = stato(), m = st.mesi[mese], prec = st.mesi[mesePrec(mese)];
+  if (!m) { box.innerHTML = '<p class="vuoto">Nessun dato.</p>'; return; }
+  const n = giorniDelMese(mese);
+  let att = cumulatoCasa(m);
+  if (mese === meseOggi()) att = att.slice(0, +oggi().slice(8, 10)); // niente futuro
+  const ref = prec ? cumulatoCasa(prec) : null;
+  const nomeAtt = nomeMeseBreve(mese), nomeRef = prec ? nomeMeseBreve(prec.mese) : '';
+
+  $('#legenda-mese').innerHTML = ref
+    ? `<span><i style="background:var(--serie-1)"></i>${esc(nomeAtt)}</span><span><i class="tratteggio"></i>${esc(nomeRef)}</span>` : '';
+  box.setAttribute('aria-label', `Spese di casa accumulate a ${nomeAtt}: ${euro(att[att.length - 1] || 0)}`);
+
+  const W = box.clientWidth, H = box.clientHeight, sx = 44, dx = 8, su = 10, giu = 24;
+  const { top, passi } = scalaNice(Math.max(...att, ...(ref || [0]), 1));
+  const X = g => sx + (g - 1) / Math.max(1, n - 1) * (W - sx - dx);
+  const Y = v => su + (1 - v / top) * (H - su - giu);
+  box.innerHTML = '';
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}` }, box);
+  passi.forEach(v => {
+    el('line', { x1: sx, x2: W - dx, y1: Y(v), y2: Y(v), stroke: v === 0 ? 'var(--asse)' : 'var(--griglia)', 'stroke-width': 1 }, svg);
+    el('text', { x: sx - 6, y: Y(v) + 4, 'text-anchor': 'end' }, svg).textContent = euroBreve(v);
+  });
+  [1, 8, 15, 22, n].forEach(g => { el('text', { x: X(g), y: H - 6, 'text-anchor': 'middle' }, svg).textContent = g; });
+  const linea = arr => arr.map((v, i) => `${i ? 'L' : 'M'}${X(i + 1).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+  if (ref) el('path', { d: linea(ref), fill: 'none', stroke: 'var(--tenue)', 'stroke-width': 2, 'stroke-dasharray': '4 3', 'stroke-linejoin': 'round' }, svg);
+  if (att.length) {
+    el('path', { d: linea(att) + `L${X(att.length)},${Y(0)}L${X(1)},${Y(0)}Z`, fill: 'var(--serie-1)', opacity: .14 }, svg);
+    el('path', { d: linea(att), fill: 'none', stroke: 'var(--serie-1)', 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
+    const ul = att.length;
+    el('circle', { cx: X(ul), cy: Y(att[ul - 1]), r: 4, fill: 'var(--serie-1)', stroke: 'var(--carta)', 'stroke-width': 2 }, svg);
+  }
+  // passaggio del mouse / dito
+  const croce = el('line', { y1: su, y2: H - giu, stroke: 'var(--asse)', 'stroke-width': 1, visibility: 'hidden' }, svg);
+  const punto = el('circle', { r: 4, fill: 'var(--serie-1)', stroke: 'var(--carta)', 'stroke-width': 2, visibility: 'hidden' }, svg);
+  const sugg = preparaSuggerimento(box);
+  const muovi = ev => {
+    const r = box.getBoundingClientRect();
+    const g = Math.max(1, Math.min(n, Math.round((ev.clientX - r.left - sx) / (W - sx - dx) * (n - 1)) + 1));
+    croce.setAttribute('x1', X(g)); croce.setAttribute('x2', X(g)); croce.setAttribute('visibility', 'visible');
+    const va = att[g - 1];
+    if (va !== undefined) { punto.setAttribute('cx', X(g)); punto.setAttribute('cy', Y(va)); punto.setAttribute('visibility', 'visible'); }
+    else punto.setAttribute('visibility', 'hidden');
+    const data = new Date(+mese.slice(0, 4), +mese.slice(5) - 1, g).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' });
+    mostraSuggerimento(box, sugg, `<strong>${data}</strong>
+      ${va !== undefined ? `<div><i style="background:var(--serie-1)"></i>${esc(nomeAtt)}: ${euro(va)}</div>` : ''}
+      ${ref && ref[g - 1] !== undefined ? `<div><i style="background:var(--tenue)"></i>${esc(nomeRef)}: ${euro(ref[g - 1])}</div>` : ''}`,
+      X(g), Y(Math.max(va || 0, ref ? ref[g - 1] || 0 : 0)));
+  };
+  const esci = () => { croce.setAttribute('visibility', 'hidden'); punto.setAttribute('visibility', 'hidden'); sugg.style.display = 'none'; };
+  box.onpointermove = muovi; box.onpointerdown = muovi; box.onpointerleave = esci;
+
+  const righe = []; for (let g = 1; g <= n; g++) if (att[g - 1] !== undefined || (ref && ref[g - 1] !== undefined)) righe.push(g);
+  $('#tabella-mese').innerHTML = `<summary>Vedi i dati in tabella</summary><table><tr><th>Giorno</th><th>${esc(nomeAtt)}</th>${ref ? `<th>${esc(nomeRef)}</th>` : ''}</tr>
+    ${righe.map(g => `<tr><td>${g}</td><td>${att[g - 1] !== undefined ? euro(att[g - 1]) : '—'}</td>${ref ? `<td>${ref[g - 1] !== undefined ? euro(ref[g - 1]) : '—'}</td>` : ''}</tr>`).join('')}</table>`;
+}
+
+function graficoAnno(mese) {
+  const box = $('#grafico-anno'); if (!box) return;
+  const st = stato();
+  const mesi = []; let k = mese;
+  for (let i = 0; i < 12; i++) { mesi.unshift(k); k = mesePrec(k); }
+  const dati = mesi.filter(x => st.mesi[x]).map(x => ({ mese: x, ...totali(st.mesi[x].righe) }));
+  if (!dati.length) { box.innerHTML = '<p class="vuoto">Nessun dato.</p>'; return; }
+  box.setAttribute('aria-label', `Spese di casa e di Walter negli ultimi ${dati.length} mesi`);
+
+  const W = box.clientWidth, H = box.clientHeight, sx = 44, dx = 8, su = 10, giu = 24;
+  const { top, passi } = scalaNice(Math.max(...dati.map(d => Math.max(d.casa, d.walter)), 1));
+  const Y = v => su + (1 - v / top) * (H - su - giu);
+  const slot = (W - sx - dx) / Math.max(dati.length, 6);
+  const largh = Math.min(22, (slot * 0.62 - 2) / 2);
+  box.innerHTML = '';
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}` }, box);
+  passi.forEach(v => {
+    el('line', { x1: sx, x2: W - dx, y1: Y(v), y2: Y(v), stroke: v === 0 ? 'var(--asse)' : 'var(--griglia)', 'stroke-width': 1 }, svg);
+    el('text', { x: sx - 6, y: Y(v) + 4, 'text-anchor': 'end' }, svg).textContent = euroBreve(v);
+  });
+  const barra = (x, v, colore) => {
+    const h = Math.max(0, Y(0) - Y(v)), r = Math.min(4, h, largh / 2);
+    el('path', { d: `M${x},${Y(0)}V${Y(v) + r}Q${x},${Y(v)} ${x + r},${Y(v)}H${x + largh - r}Q${x + largh},${Y(v)} ${x + largh},${Y(v) + r}V${Y(0)}Z`, fill: colore }, svg);
+  };
+  const centri = [];
+  dati.forEach((d, i) => {
+    const cx = sx + slot * (i + 0.5); centri.push(cx);
+    if (d.mese === mese) el('rect', { x: cx - slot / 2 + 2, y: su, width: slot - 4, height: H - su - giu, rx: 6, fill: 'var(--accento-velo)' }, svg);
+    barra(cx - largh - 1, d.casa, 'var(--serie-1)');
+    barra(cx + 1, d.walter, 'var(--serie-2)');
+    const t = el('text', { x: cx, y: H - 6, 'text-anchor': 'middle' }, svg);
+    t.textContent = MESI[+d.mese.slice(5) - 1].slice(0, 3);
+    if (d.mese === mese) t.setAttribute('style', 'fill:var(--inchiostro);font-weight:700');
+  });
+  const sugg = preparaSuggerimento(box);
+  const muovi = ev => {
+    const r = box.getBoundingClientRect(), x = ev.clientX - r.left;
+    const i = Math.max(0, Math.min(dati.length - 1, Math.floor((x - sx) / slot)));
+    const d = dati[i];
+    mostraSuggerimento(box, sugg, `<strong>${esc(nomeMese(d.mese))}</strong>
+      <div><i style="background:var(--serie-1)"></i>Casa: ${euro(d.casa)}</div>
+      <div><i style="background:var(--serie-2)"></i>Walter: ${euro(d.walter)}</div>`, centri[i], Y(Math.max(d.casa, d.walter)));
+  };
+  box.onpointermove = muovi; box.onpointerdown = muovi; box.onpointerleave = () => { sugg.style.display = 'none'; };
+
+  $('#tabella-anno').innerHTML = `<summary>Vedi i dati in tabella</summary><table><tr><th>Mese</th><th>Casa</th><th>Walter</th><th>Chiara deve</th></tr>
+    ${dati.map(d => `<tr><td>${esc(nomeMese(d.mese))}</td><td>${euro(d.casa)}</td><td>${euro(d.walter)}</td><td>${euro(d.dovuto)}</td></tr>`).join('')}</table>`;
+}
+
+function disegnaGrafici() {
+  if (vistaPrincipale !== 'dashboard') return;
+  const mese = meseMostrato();
+  graficoMese(mese); graficoAnno(mese);
 }
 
 let filtroTipo = '';
@@ -690,7 +875,7 @@ document.addEventListener('click', e => {
   const az = el.dataset.azione;
   switch (az) {
     case 'scegli-mese': archivio.meseSel = el.dataset.mese; salva(); disegna(); break;
-    case 'vedi-mese': archivio.meseSel = el.dataset.mese; salva(); vai('#/'); break;
+    case 'vedi-mese': archivio.meseSel = el.dataset.mese; salva(); vai('#/dashboard'); break;
     case 'filtro': filtroTipo = el.dataset.tipo; disegna(); break;
     case 'chiudi-foglio': chiudiFoglio(); break;
     case 'suggerito': { const f = $('#modulo'); f.voce.value = el.dataset.voce; if (!f.importo.value) f.importo.focus(); break; }
@@ -706,7 +891,7 @@ document.addEventListener('click', e => {
       if (esegui({ op: 'chiudi', mese })) {
         archivio.meseSel = meseSucc(mese); salva();
         avviso(`${nomeMese(mese)} chiuso`);
-        vistaPrincipale = 'home'; history.replaceState(null, '', '#/'); disegna();
+        vistaPrincipale = 'dashboard'; history.replaceState(null, '', '#/dashboard'); disegna();
       }
       break;
     }
@@ -767,7 +952,11 @@ window.addEventListener('hashchange', () => {
   if (!['nuovo', 'modifica', 'chiudi'].includes(vista)) $('#vista').focus({ preventScroll: true });
 });
 
-window.addEventListener('resize', () => { if (rilevaDispositivo()) disegna(); });
+let timerResize;
+window.addEventListener('resize', () => {
+  if (rilevaDispositivo()) disegna();
+  clearTimeout(timerResize); timerResize = setTimeout(disegnaGrafici, 150);
+});
 window.addEventListener('online', () => { sync.errore = ''; sincronizza(); });
 window.addEventListener('offline', () => { sync.errore = 'Senza rete'; disegnaSync(); });
 document.addEventListener('visibilitychange', () => {

@@ -1,5 +1,5 @@
 // Tiene l'app disponibile anche senza rete. Cambia VERSIONE a ogni aggiornamento.
-const VERSIONE = 'bubu-spese-4';
+const VERSIONE = 'bubu-spese-5';
 const FILE = ['./', 'index.html', 'app.js', 'stile.css', 'manifest.webmanifest',
   'icone/icona.svg', 'icone/icona-192.png', 'icone/icona-512.png', 'icone/icona-180.png'];
 
