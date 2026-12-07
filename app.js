@@ -563,7 +563,7 @@ function vistaImpostazioni() {
         <a class="btn primario" id="link-preferito" title="Trascinalo nella barra dei preferiti">★ Bubu Spese</a>
         <button class="btn secondario" type="button" data-azione="copia-link">Copia il link</button>
       </div>
-      <p class="spiega piccolo">Sul computer: trascina il pulsante «★ Bubu Spese» nella barra dei preferiti, oppure aprilo e premi ⌘D (Ctrl+D su Windows). Contiene il codice di accesso: non condividerlo.</p>
+      <p class="spiega piccolo">Computer: trascina il pulsante «★ Bubu Spese» nella barra dei preferiti, oppure clic destro sul pulsante → «Aggiungi link ai segnalibri» (Firefox). Telefono: «Copia il link» e salvalo in una nota. Contiene il codice di accesso: non condividerlo.</p>
     </div>
   </section>
   <section class="riquadro">
